@@ -177,7 +177,7 @@ func (c PRPConfig) build() (perm *Permutation, k, total uint64, err error) {
 // Permutation.At(offset + i*stride) / K, where offset = 0 and stride = 1 unless the
 // generator is a shard (see NewPRPShard). It is safe for concurrent use.
 type PRP struct {
-	next   uint64 // first field: 64-bit aligned for atomic access on 32-bit platforms
+	next   atomic.Uint64 // positions taken so far (may run past count; Position clamps it)
 	perm   *Permutation
 	k      uint64
 	offset uint64 // first sequence position of this generator
@@ -223,15 +223,17 @@ func NewPRPShardAt(cfg PRPConfig, shard, shards, pos uint64) (*PRP, error) {
 	if pos > count {
 		return nil, errors.New("lurand: position out of range")
 	}
-	return &PRP{next: pos, perm: perm, k: k, offset: shard, stride: shards, count: count}, nil
+	g := &PRP{perm: perm, k: k, offset: shard, stride: shards, count: count}
+	g.next.Store(pos)
+	return g, nil
 }
 
 // Next returns the next number, or ErrExhausted once all values of this generator
 // (all Max*K values, or the shard's share of them) have been returned.
 func (g *PRP) Next() (uint64, error) {
-	i := atomic.AddUint64(&g.next, 1) - 1
+	i := g.next.Add(1) - 1
 	if i >= g.count {
-		atomic.StoreUint64(&g.next, g.count) // keep the counter from creeping towards overflow
+		g.next.Store(g.count) // keep the counter from creeping towards overflow
 		return 0, ErrExhausted
 	}
 	return g.perm.At(g.offset+i*g.stride) / g.k, nil
@@ -240,7 +242,7 @@ func (g *PRP) Next() (uint64, error) {
 // Position returns how many values this generator has handed out. Persist it to resume
 // with NewPRPAt (or NewPRPShardAt for a shard).
 func (g *PRP) Position() uint64 {
-	if pos := atomic.LoadUint64(&g.next); pos < g.count {
+	if pos := g.next.Load(); pos < g.count {
 		return pos
 	}
 	return g.count
