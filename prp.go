@@ -94,8 +94,10 @@ func (p *Permutation) At(i uint64) uint64 {
 }
 
 // Index is the inverse of At: it returns the position i such that At(i) == x.
-// It panics if x >= n. Useful to check whether a value was already handed out
-// (Index(x) < number of values issued so far).
+// It panics if x >= n.
+//
+// Index works on permutation positions. A PRP with K > 1 or a shard maps positions to
+// numbers differently; use PRP.Issued to ask whether a number was handed out.
 func (p *Permutation) Index(x uint64) uint64 {
 	if x >= p.n {
 		panic("lurand: permutation value out of range")
@@ -250,3 +252,22 @@ func (g *PRP) Position() uint64 {
 
 // Remaining returns how many values this generator can still hand out.
 func (g *PRP) Remaining() uint64 { return g.count - g.Position() }
+
+// Issued returns how many times this generator has handed out x so far: 0 or 1 when K = 1,
+// up to K otherwise. It returns 0 for x >= Max, so it can be fed untrusted input, e.g. to
+// check that a coupon code was really issued without storing the issued codes.
+// A shard only counts the numbers it handed out itself. Time O(K).
+func (g *PRP) Issued(x uint64) uint64 {
+	if x >= g.perm.n/g.k {
+		return 0
+	}
+	taken := g.Position()
+	var n uint64
+	for r := uint64(0); r < g.k; r++ {
+		p := g.perm.Index(x*g.k + r) // sequence position that yields this copy of x
+		if p%g.stride == g.offset && (p-g.offset)/g.stride < taken {
+			n++
+		}
+	}
+	return n
+}

@@ -339,3 +339,45 @@ func TestPRPShard(t *testing.T) {
 		}
 	})
 }
+
+func TestPRPIssued(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		k, shard, shs uint64
+	}{
+		{"k=1", 1, 0, 1},
+		{"k=3", 3, 0, 1},
+		{"shard 1 of 4, k=2", 2, 1, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const max = 500
+			g, err := NewPRPShard(PRPConfig{Max: max, K: tc.k, Key: testKey}, tc.shard, tc.shs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]uint64, max)
+			check := func() {
+				for x := uint64(0); x < max; x++ {
+					if n := g.Issued(x); n != got[x] {
+						t.Fatalf("after %d calls: Issued(%d) = %d, want %d", g.Position(), x, n, got[x])
+					}
+				}
+			}
+			check()
+			for {
+				n, err := g.Next()
+				if err != nil {
+					break
+				}
+				got[n]++
+				if g.Position()%97 == 0 {
+					check()
+				}
+			}
+			check()
+			if g.Issued(max) != 0 || g.Issued(^uint64(0)) != 0 {
+				t.Fatal("out-of-range value reported as issued")
+			}
+		})
+	}
+}

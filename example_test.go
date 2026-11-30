@@ -79,10 +79,19 @@ func ExamplePermutation_Index() {
 	key := []byte("an example key, keep yours secret")
 	p, _ := lurand.NewPermutation(1_000_000, key)
 
-	code := p.At(42)                   // the 43rd number handed out
-	fmt.Println(p.Index(code) == 42)   // recover its position without any lookup table
-	fmt.Println(p.Index(code) < 1_000) // e.g. "was this code issued among the first 1000?"
+	code := p.At(42)                 // the number at position 42
+	fmt.Println(p.Index(code) == 42) // recover its position without any lookup table
+	// Output: true
+}
+
+func ExamplePRP_Issued() {
+	key := []byte("an example key, keep yours secret")
+	g, _ := lurand.NewPRP(lurand.PRPConfig{Max: 1_000_000_000_000, Key: key})
+
+	code, _ := g.Next()
+	fmt.Println(g.Issued(code))     // a code that was handed out
+	fmt.Println(g.Issued(code + 1)) // almost certainly a guess
 	// Output:
-	// true
-	// true
+	// 1
+	// 0
 }
