@@ -44,6 +44,12 @@ g, err := lurand.NewPRPAt(cfg, store.Load("coupon-seq")) // 0 on first start
 ```go
 g, err := lurand.NewPRPShard(cfg, podOrdinal, 3) // the same cfg and shard count everywhere
 ```
+With `Reserve`, every shard needs its own saved position. The callback only receives `end`, so capture the shard number in the closure:
+```go
+key := fmt.Sprintf("coupon-seq-%d", podOrdinal)
+cfg.Reserve = func(end uint64) error { return store.Save(key, end) }
+g, err := lurand.NewPRPShardAt(cfg, podOrdinal, 3, store.Load(key))
+```
 
 **A changing set of instances.** Hand out blocks of positions from an atomic counter you already have, such as a database sequence, Redis `INCRBY` or etcd. Then compute numbers with `Permutation.At(pos) / K`.
 
