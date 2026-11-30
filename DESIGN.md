@@ -18,6 +18,7 @@ The way out is to relax "uniformly random" to "computationally indistinguishable
 ## Limits and security notes
 - **Small domains.** The output is a correct permutation for any `n`, but the Feistel security bound degrades as the domain shrinks: it is roughly `q² / 2^(b/2)` for `q` observed outputs. NIST requires at least 10^6 for FF1, and FF3 was revised after attacks on small domains. Below about 10^6, if unpredictability matters, shuffle in memory instead with a Fisher–Yates shuffle driven by `crypto/rand` (`math/rand`'s `rand.Perm` is fine when it does not): memory is small there anyway.
 - **The key is the secret.** Anyone who knows the key (and `Max`, `K`) can compute the whole sequence and its inverse. Generate it with `GenerateKey`, store it like any other secret, and never change it for a running sequence.
+- **Timing.** The number of cycle-walking steps depends on the input, so the time `At` and `Index` take reveals how many intermediate values fell outside `[0, n)`. This leaks almost nothing about the order, but do not rely on constant-time behaviour.
 - **Not a certified FPE.** The construction follows FF1's structure but is not FF1. If you need a standardized, audited cipher (for example for card numbers), use an FF1 implementation. The order is random but not uniform over all `N!` permutations: the key selects one of 2^128 of them.
 
 ## Benchmarks
