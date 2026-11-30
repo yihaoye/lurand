@@ -26,7 +26,7 @@ const (
 var _ = [1]struct{}{}[prpRounds%2]
 
 // ErrExhausted is returned once every number of the domain has been handed out.
-var ErrExhausted = errors.New("No more numbers available")
+var ErrExhausted = errors.New("lurand: no more numbers available")
 
 // Permutation is a keyed pseudo-random permutation (PRP) over [0, n).
 //
