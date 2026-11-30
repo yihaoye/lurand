@@ -285,8 +285,10 @@ func (g *PRP) reserveThrough(i uint64) error {
 	return nil
 }
 
-// Position returns how many values this generator has handed out. Persist it to resume
-// with NewPRPAt (or NewPRPShardAt for a shard).
+// Position returns how many positions this generator has used up: values handed out,
+// plus positions skipped (a failed Reserve, or a resume from a reservation end) and
+// positions taken by Next calls still in flight. Persist it to resume with NewPRPAt
+// (or NewPRPShardAt for a shard).
 func (g *PRP) Position() uint64 {
 	if pos := g.next.Load(); pos < g.count {
 		return pos
@@ -297,10 +299,16 @@ func (g *PRP) Position() uint64 {
 // Remaining returns how many values this generator can still hand out.
 func (g *PRP) Remaining() uint64 { return g.count - g.Position() }
 
-// Issued returns how many times this generator has handed out x so far: 0 or 1 when K = 1,
-// up to K otherwise. It returns 0 for x >= Max, so it can be fed untrusted input, e.g. to
-// check that a coupon code was really issued without storing the issued codes.
-// A shard only counts the numbers it handed out itself. Time O(K).
+// Issued returns how many copies of x lie at positions this generator has used up
+// (see Position): 0 or 1 when K = 1, up to K otherwise. That is "handed out or skipped":
+// a copy whose position was skipped counts too, although nobody received it. Without
+// storing state there is no way to tell the two apart, so do not use Issued to count
+// what was actually delivered.
+//
+// It returns 0 for x >= Max, so it can be fed untrusted input, e.g. to reject coupon
+// codes that were never issued without storing the issued codes; a skipped code is
+// accepted, but it can only be guessed, like any other. A shard only counts its own
+// positions. Time O(K).
 func (g *PRP) Issued(x uint64) uint64 {
 	if x >= g.perm.n/g.k {
 		return 0
