@@ -1,7 +1,7 @@
 # LuRand
 Unique random numbers at any scale, for Go, with no dependencies.
 
-LuRand hands out every number in `[0, Max)` exactly once, in an unpredictable order. Each call takes `O(1)` time, and the generator uses about 100 bytes whether `Max` is a thousand or 2^62. It does not keep a list of the numbers already used. It is safe for concurrent use, survives restarts, and can be split across instances without any coordination.
+LuRand hands out every number in `[0, Max)` exactly once, in an unpredictable order. Each call takes `O(1)` time, and the generator uses 128 bytes whether `Max` is a thousand or 2^62. It does not keep a list of the numbers already used. It is safe for concurrent use, survives restarts, and can be split across instances without any coordination.
 
 ## What it is for
 - **Coupon, invite and redeem codes.** Issue codes that never collide, then check one with `Issued` without storing the codes you issued. Read [Keeping codes unguessable](#keeping-codes-unguessable) first.
