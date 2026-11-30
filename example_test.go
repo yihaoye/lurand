@@ -52,6 +52,22 @@ func ExamplePRP_resume() {
 	// Output: true 2
 }
 
+func ExamplePRPConfig_reserve() {
+	key := []byte("an example key, keep yours secret")
+	var saved uint64 // in real code: a file or database row
+
+	cfg := lurand.PRPConfig{
+		Max: 1_000_000, Key: key, ReserveSize: 1000,
+		Reserve: func(end uint64) error { saved = end; return nil },
+	}
+	g, _ := lurand.NewPRPAt(cfg, saved) // on every start: resume from the saved reservation
+	for i := 0; i < 1500; i++ {
+		g.Next()
+	}
+	fmt.Println(g.Position(), saved) // one write per 1000 numbers
+	// Output: 1500 2000
+}
+
 func ExampleNewPRPShard() {
 	key := []byte("an example key, keep yours secret")
 	cfg := lurand.PRPConfig{Max: 10, Key: key}

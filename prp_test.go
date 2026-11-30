@@ -381,3 +381,111 @@ func TestPRPIssued(t *testing.T) {
 		})
 	}
 }
+
+func TestPRPReserve(t *testing.T) {
+	t.Run("crash and resume never repeats", func(t *testing.T) {
+		var saved uint64 // stands in for durable storage
+		var calls int
+		cfg := PRPConfig{Max: 10_000, K: 2, Key: testKey, ReserveSize: 64,
+			Reserve: func(end uint64) error {
+				if end <= saved {
+					t.Errorf("end went backwards: %d after %d", end, saved)
+				}
+				saved = end
+				calls++
+				return nil
+			}}
+		counts := make([]int, cfg.Max)
+		g, _ := NewPRP(cfg)
+		for i := 0; i < 1000; i++ { // crash after 1000 numbers, mid-block
+			n, err := g.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			counts[n]++
+		}
+		if saved < 1000 || saved >= 1000+64 {
+			t.Fatalf("saved %d, want in [1000, 1064)", saved)
+		}
+		skipped := saved - g.Position()
+		g, _ = NewPRPAt(cfg, saved)
+		for {
+			n, err := g.Next()
+			if errors.Is(err, ErrExhausted) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			counts[n]++
+		}
+		total := uint64(0)
+		for n, c := range counts {
+			if c > 2 {
+				t.Fatalf("num %d returned %d times, want at most 2", n, c)
+			}
+			total += uint64(c)
+		}
+		if total != 20_000-skipped {
+			t.Fatalf("handed out %d, want %d", total, 20_000-skipped)
+		}
+		if saved != 20_000 {
+			t.Fatalf("final reservation %d, want 20000", saved)
+		}
+		if want := (20_000 + 63) / 64; calls != want {
+			t.Fatalf("%d Reserve calls, want %d", calls, want)
+		}
+	})
+
+	t.Run("concurrent callers stay inside the reservation", func(t *testing.T) {
+		var mu sync.Mutex
+		var saved uint64
+		var g *PRP
+		cfg := PRPConfig{Max: 100_000, Key: testKey, ReserveSize: 100,
+			Reserve: func(end uint64) error {
+				mu.Lock()
+				saved = end
+				mu.Unlock()
+				return nil
+			}}
+		g, _ = NewPRP(cfg)
+		var wg sync.WaitGroup
+		for w := 0; w < 16; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					n, err := g.Next()
+					if err != nil {
+						return
+					}
+					pos := g.perm.Index(n) // K = 1, no shard: the position this call used
+					mu.Lock()
+					if pos >= saved {
+						t.Errorf("handed out position %d beyond reservation %d", pos, saved)
+					}
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+	})
+
+	t.Run("error is returned and retried", func(t *testing.T) {
+		fail := true
+		g, _ := NewPRP(PRPConfig{Max: 100, Key: testKey, ReserveSize: 10,
+			Reserve: func(end uint64) error {
+				if fail {
+					return errors.New("disk full")
+				}
+				return nil
+			}})
+		if _, err := g.Next(); err == nil || err.Error() != "disk full" {
+			t.Fatalf("got %v, want disk full", err)
+		}
+		fail = false
+		if _, err := g.Next(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

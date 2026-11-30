@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/bits"
+	"sync"
 	"sync/atomic"
 )
 
@@ -156,6 +157,17 @@ type PRPConfig struct {
 	// Key: secret selecting the order, at least MinKeySize bytes. Keep it stable for the lifetime
 	// of the sequence and keep it secret: whoever has it can compute every number.
 	Key []byte
+
+	// Reserve, if set, makes restarts safe without saving the position after every number.
+	// Before handing out position p (as counted by Position), the generator makes sure a call
+	// Reserve(end) with end > p has returned nil, reserving ReserveSize positions at a time.
+	// Reserve must durably save end; after a restart, resume with NewPRPAt(cfg, end)
+	// (NewPRPShardAt for a shard). Positions reserved but not handed out before a crash are
+	// skipped, never repeated. Calls are serialized and end only grows. If Reserve fails,
+	// Next returns its error and the position it was about to use is skipped.
+	Reserve func(end uint64) error
+	// ReserveSize is how many positions one Reserve call covers (0 means 1000).
+	ReserveSize uint64
 }
 
 func (c PRPConfig) build() (perm *Permutation, k, total uint64, err error) {
@@ -185,6 +197,11 @@ type PRP struct {
 	offset uint64 // first sequence position of this generator
 	stride uint64 // distance between consecutive positions of this generator
 	count  uint64 // number of positions this generator owns
+
+	reserve     func(end uint64) error
+	reserveSize uint64
+	reserved    atomic.Uint64 // positions below this may be handed out (only used with reserve)
+	reserveMu   sync.Mutex
 }
 
 // NewPRP creates a generator starting at position 0.
@@ -225,8 +242,13 @@ func NewPRPShardAt(cfg PRPConfig, shard, shards, pos uint64) (*PRP, error) {
 	if pos > count {
 		return nil, errors.New("lurand: position out of range")
 	}
-	g := &PRP{perm: perm, k: k, offset: shard, stride: shards, count: count}
+	g := &PRP{perm: perm, k: k, offset: shard, stride: shards, count: count,
+		reserve: cfg.Reserve, reserveSize: cfg.ReserveSize}
+	if g.reserveSize == 0 {
+		g.reserveSize = 1000
+	}
 	g.next.Store(pos)
+	g.reserved.Store(pos)
 	return g, nil
 }
 
@@ -238,7 +260,29 @@ func (g *PRP) Next() (uint64, error) {
 		g.next.Store(g.count) // keep the counter from creeping towards overflow
 		return 0, ErrExhausted
 	}
+	if g.reserve != nil && i >= g.reserved.Load() {
+		if err := g.reserveThrough(i); err != nil {
+			return 0, err
+		}
+	}
 	return g.perm.At(g.offset+i*g.stride) / g.k, nil
+}
+
+// reserveThrough calls Reserve until position i is covered.
+func (g *PRP) reserveThrough(i uint64) error {
+	g.reserveMu.Lock()
+	defer g.reserveMu.Unlock()
+	for r := g.reserved.Load(); i >= r; r = g.reserved.Load() {
+		end := g.count
+		if g.count-r > g.reserveSize {
+			end = r + g.reserveSize
+		}
+		if err := g.reserve(end); err != nil {
+			return err
+		}
+		g.reserved.Store(end)
+	}
+	return nil
 }
 
 // Position returns how many values this generator has handed out. Persist it to resume
